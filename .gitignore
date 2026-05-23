@@ -1,0 +1,31 @@
+# Flutter build
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android
+android/.gradle/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+
+# macOS
+macos/Pods/
+
+# Misc
+*.lock
+*.log
+.env
+
+# Release debug info
+debug-info/
+
+# OS files
+.DS_Store
+Thumbs.db
