@@ -1,9 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../config/env_config.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:uuid/uuid.dart';
+import 'volcengine_asr_service.dart';
 
 /// API 服务层
 ///
@@ -119,59 +118,16 @@ class ApiService {
   }
 
   static Future<String?> _transcribeViaVolcengine(String audioPath) async {
-    try {
-      final file = File(audioPath);
-      if (!await file.exists()) return null;
-      final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) return null;
-
-      final ext = audioPath.toLowerCase();
-      final format = ext.endsWith('.mp3')
-          ? 'mp3'
-          : ext.endsWith('.ogg')
-              ? 'ogg'
-              : 'wav';
-      final base64Audio = base64Encode(bytes);
-
-      const asrUrl =
-          'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash';
-      const resourceId = 'volc.bigasr.auc_turbo';
-
-      final response = await http.post(
-        Uri.parse(asrUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Api-Key': _apiKey,
-          'X-Api-Resource-Id': resourceId,
-          'X-Api-Request-Id': const Uuid().v4(),
-          'X-Api-Sequence': '-1',
-        },
-        body: jsonEncode({
-          'user': {'uid': _apiKey},
-          'audio': {
-            'data': base64Audio,
-            'format': format,
-          },
-          'request': {
-            'model_name': 'bigmodel',
-            'enable_itn': true,
-            'enable_punc': true,
-            'enable_ddc': true,
-          },
-        }),
-      );
-
-      final statusCode = response.headers['x-api-status-code'] ?? '';
-      if (statusCode == '20000000') {
-        final data = jsonDecode(response.body);
-        return (data['result']?['text'] as String?)?.trim();
-      }
-      print('[ApiService] ASR 失败: $statusCode');
-      return null;
-    } catch (e) {
-      print('[ApiService] ASR 异常: $e');
+    final result = await VolcengineAsrService.recognize(audioPath);
+    if (result == null) {
+      print('[ApiService.WARN] ASR 失败: VolcengineAsrService 返回 null');
       return null;
     }
+    if (!result.isSuccess) {
+      print('[ApiService.WARN] ASR 失败: ${result.error ?? "未知错误"}');
+      return null;
+    }
+    return result.text;
   }
 
   // ============================================================

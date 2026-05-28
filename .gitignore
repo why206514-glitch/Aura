@@ -26,6 +26,9 @@ macos/Pods/
 # Release debug info
 debug-info/
 
+# CodeGraph index
+.codegraph/
+
 # OS files
 .DS_Store
 Thumbs.db

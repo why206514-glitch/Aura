@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/conversation.dart';
 import '../models/conversation_state.dart';
@@ -11,20 +12,34 @@ class ChatConfig {
   final List<ConversationMessage> messages;
   final VoidCallback? onWakeTap; // 手动唤醒（调试/备用入口）
 
+  /// 通话模式流（true = 通话中，UI 切换通话外壳）
+  final Stream<bool> isInCallStream;
+
+  /// 超时倒计时流（true = 距离自动挂断还有 10s）
+  final Stream<bool> countdownStream;
+
+  /// 挂断回调（通话界面大挂断键绑定）
+  final VoidCallback? onHangUp;
+
+  /// 开始通话回调（屏幕按钮入口）
+  final VoidCallback? onStartCall;
+
   const ChatConfig({
     required this.stateStream,
     required this.messages,
     this.onWakeTap,
+    this.isInCallStream = const Stream.empty(),
+    this.countdownStream = const Stream.empty(),
+    this.onHangUp,
+    this.onStartCall,
   });
 }
 
 /// 极简对话界面
 ///
-/// MVP 设计原则：
-///   - 打开即输入态，无功能列表、无导航栏
-///   - 三种状态视觉反馈：听（我在听）/ 想（让我想想）/ 说（Aura 回应）
-///   - 轻量气泡，对话感而非工具感
-///   - 反馈语言面向用户感受，非技术描述
+/// 两种外壳：
+///   - 通话模式（isInCall = true）：全屏通话界面，大挂断键，对话气泡半透明
+///   - 空闲/单句模式：对话历史 + 呼吸动画 + 空状态提示
 class ChatScreen extends StatefulWidget {
   final ChatConfig config;
 
@@ -36,10 +51,32 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen>
     with SingleTickerProviderStateMixin {
-  ConversationState _currentState = ConversationState.idle;
-  late final AnimationController _pulseController;
+  // ============================================================
+  // 状态
+  // ============================================================
 
+  ConversationState _currentState = ConversationState.idle;
+  bool _isInCall = false;
+  bool _isCountdown = false;
+
+  // 通话计时
+  int _callSeconds = 0;
+  Timer? _callTimer;
+
+  late final AnimationController _pulseController;
   final ScrollController _scrollCtrl = ScrollController();
+
+  // ============================================================
+  // 订阅（用于 dispose）
+  // ============================================================
+
+  StreamSubscription<ConversationState>? _stateSub;
+  StreamSubscription<bool>? _inCallSub;
+  StreamSubscription<bool>? _countdownSub;
+
+  // ============================================================
+  // 生命周期
+  // ============================================================
 
   @override
   void initState() {
@@ -50,37 +87,64 @@ class _ChatScreenState extends State<ChatScreen>
       duration: const Duration(milliseconds: 1200),
     );
 
-    widget.config.stateStream.listen((state) {
+    _stateSub = widget.config.stateStream.listen((state) {
+      if (!mounted) return;
+      setState(() => _currentState = state);
+      _onStateChanged(state);
+    });
+
+    _inCallSub = widget.config.isInCallStream.listen((inCall) {
       if (!mounted) return;
       setState(() {
-        _currentState = state;
+        _isInCall = inCall;
+        if (inCall) {
+          _startCallTimer();
+        } else {
+          _stopCallTimer();
+          _callSeconds = 0;
+        }
       });
-      _onStateChanged(state);
+    });
+
+    _countdownSub = widget.config.countdownStream.listen((countdown) {
+      if (!mounted) return;
+      setState(() => _isCountdown = countdown);
     });
   }
 
   void _onStateChanged(ConversationState state) {
     switch (state) {
       case ConversationState.listening:
-        _pulseController.repeat(reverse: true);
-        break;
       case ConversationState.processing:
-        _pulseController.repeat(reverse: true);
-        break;
       case ConversationState.speaking:
         _pulseController.repeat(reverse: true);
         break;
       case ConversationState.idle:
-        _pulseController.stop();
-        _pulseController.reset();
+        if (!_isInCall) {
+          _pulseController.stop();
+          _pulseController.reset();
+        }
         break;
     }
+  }
+
+  void _startCallTimer() {
+    _callSeconds = 0;
+    _callTimer?.cancel();
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _callSeconds++);
+    });
+  }
+
+  void _stopCallTimer() {
+    _callTimer?.cancel();
+    _callTimer = null;
   }
 
   @override
   void didUpdateWidget(ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 新消息到达时自动滚动到底部
     if (widget.config.messages.length > oldWidget.config.messages.length) {
       _scrollToBottom();
     }
@@ -102,6 +166,10 @@ class _ChatScreenState extends State<ChatScreen>
   void dispose() {
     _pulseController.dispose();
     _scrollCtrl.dispose();
+    _callTimer?.cancel();
+    _stateSub?.cancel();
+    _inCallSub?.cancel();
+    _countdownSub?.cancel();
     super.dispose();
   }
 
@@ -112,22 +180,205 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF8F5),
+      backgroundColor: _isInCall
+          ? const Color(0xFFF5F2EC) // 通话模式：暖色底
+          : const Color(0xFFFAF8F5),
       resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: Column(
+        child: _isInCall ? _buildCallMode() : _buildIdleMode(),
+      ),
+    );
+  }
+
+  // ============================================================
+  // 通话模式
+  // ============================================================
+
+  Widget _buildCallMode() {
+    return Stack(
+      children: [
+        // 底层：对话气泡（半透明）
+        Opacity(
+          opacity: 0.45,
+          child: Column(
+            children: [
+              Expanded(
+                child: widget.config.messages.isEmpty
+                    ? const SizedBox.shrink()
+                    : _buildMessageList(scrollable: true),
+              ),
+            ],
+          ),
+        ),
+
+        // 覆盖层：通话控件
+        Column(
           children: [
-            // 对话气泡区域
-            Expanded(
-              child: widget.config.messages.isEmpty
-                  ? _buildEmptyState()
-                  : _buildMessageList(),
-            ),
-            // 状态指示区
-            _buildStateBar(),
+            const SizedBox(height: 16),
+
+            // 通话时长 + 倒计时
+            _buildCallHeader(),
+
+            const Spacer(),
+
+            // 当前状态 + 呼吸指示
+            _buildCallStatus(),
+
+            const SizedBox(height: 20),
+
+            // 挂断键
+            _buildHangUpButton(),
+
+            const SizedBox(height: 46),
           ],
         ),
+      ],
+    );
+  }
+
+  /// 通话头部：时长 + 倒计时提示
+  Widget _buildCallHeader() {
+    final minutes = _callSeconds ~/ 60;
+    final seconds = _callSeconds % 60;
+    final timeStr =
+        '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+
+    return Column(
+      children: [
+        // 通话时长
+        Text(
+          timeStr,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w300,
+            color: const Color(0xFF1A1A1A).withValues(alpha: 0.5),
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+
+        // 倒计时提示
+        if (_isCountdown) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFC0392B).withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.timer_rounded,
+                    size: 15, color: Color(0xFFC0392B)),
+                const SizedBox(width: 6),
+                Text(
+                  '长时间未说话，即将挂断',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: const Color(0xFFC0392B).withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '说句话可取消',
+            style: TextStyle(
+              fontSize: 12,
+              color: const Color(0xFF1A1A1A).withValues(alpha: 0.3),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 通话中的状态指示
+  Widget _buildCallStatus() {
+    return Column(
+      children: [
+        // 呼吸圆点 + 状态文字
+        AnimatedBuilder(
+          animation: _pulseController,
+          builder: (context, child) {
+            final opacity = 0.5 + _pulseController.value * 0.4;
+            final scale = 1.0 + _pulseController.value * 0.12;
+            return Transform.scale(
+              scale: scale,
+              child: Opacity(
+                opacity: opacity,
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _stateColor(),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        Text(
+          _stateMessage(),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w500,
+            color: const Color(0xFF1A1A1A).withValues(alpha: 0.75),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 挂断按钮
+  Widget _buildHangUpButton() {
+    return GestureDetector(
+      onTap: widget.config.onHangUp,
+      child: Container(
+        width: 74,
+        height: 74,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFFC0392B),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFC0392B).withValues(alpha: 0.3),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Transform.rotate(
+          angle: 2.36, // 约 135°，电话挂断图标的标准角度
+          child: const Icon(
+            Icons.call_rounded,
+            color: Colors.white,
+            size: 30,
+          ),
+        ),
       ),
+    );
+  }
+
+  // ============================================================
+  // 空闲 / 单句模式
+  // ============================================================
+
+  Widget _buildIdleMode() {
+    return Column(
+      children: [
+        // 对话气泡区域
+        Expanded(
+          child: widget.config.messages.isEmpty
+              ? _buildEmptyState()
+              : _buildMessageList(scrollable: true),
+        ),
+        // 状态指示区
+        _buildStateBar(),
+      ],
     );
   }
 
@@ -183,7 +434,7 @@ class _ChatScreenState extends State<ChatScreen>
               color: Color(0xFFB0B0B0),
             ),
           ),
-          // 手动唤醒入口（调试用，正式版通过耳机线控唤醒）
+          // 手动唤醒入口
           if (widget.config.onWakeTap != null) ...[
             const SizedBox(height: 32),
             GestureDetector(
@@ -208,11 +459,12 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   /// 消息气泡列表
-  Widget _buildMessageList() {
-    return ListView.builder(
-      controller: _scrollCtrl,
+  Widget _buildMessageList({bool scrollable = true}) {
+    final listView = ListView.builder(
+      controller: scrollable ? _scrollCtrl : null,
+      physics: scrollable ? null : const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      itemCount: widget.config.messages.length + 1, // +1 底部呼吸指示
+      itemCount: widget.config.messages.length + 1,
       itemBuilder: (context, index) {
         if (index == widget.config.messages.length) {
           return _buildBottomIndicator();
@@ -220,6 +472,11 @@ class _ChatScreenState extends State<ChatScreen>
         return _buildBubble(widget.config.messages[index]);
       },
     );
+
+    if (!scrollable) {
+      return Expanded(child: listView);
+    }
+    return listView;
   }
 
   /// 单条消息气泡
@@ -272,7 +529,7 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
-  /// 底部状态栏
+  /// 底部状态栏（空闲模式）
   Widget _buildStateBar() {
     return Container(
       width: double.infinity,
@@ -299,7 +556,7 @@ class _ChatScreenState extends State<ChatScreen>
             )
           else
             Text(
-              '双击耳机开始对话',
+              '点击首页「开始通话」',
               style: TextStyle(
                 fontSize: 13,
                 color: const Color(0xFF1A1A1A).withValues(alpha: 0.35),
@@ -317,20 +574,20 @@ class _ChatScreenState extends State<ChatScreen>
   String _stateMessage() {
     switch (_currentState) {
       case ConversationState.idle:
-        return '我在听';
+        return _isInCall ? '准备就绪' : '我在听';
       case ConversationState.listening:
         return '我在听...';
       case ConversationState.processing:
         return '让我想想...';
       case ConversationState.speaking:
-        return 'Aura 正在回应';
+        return '正在回应';
     }
   }
 
   String _stateSubtitle() {
     switch (_currentState) {
       case ConversationState.idle:
-        return '戴上耳机，双击开始对话';
+        return '点击首页「开始通话」开始对话';
       case _:
         return '';
     }

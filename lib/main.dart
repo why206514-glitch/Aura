@@ -5,6 +5,7 @@ import 'models/user_profile.dart';
 import 'services/database_service.dart';
 import 'services/tdee_calculator.dart';
 import 'services/notification_service.dart';
+import 'services/conversation_manager.dart';
 import 'screens/splash_screen.dart';
 
 void main() async {
@@ -98,11 +99,18 @@ class AppState extends ChangeNotifier {
   UserProfile? _profile;
   TDEEResult? _tdee;
   bool _loading = true;
+  ConversationManager? _conversationManager;
 
   UserProfile? get profile => _profile;
   TDEEResult? get tdee => _tdee;
   bool get loading => _loading;
   bool get hasProfile => _profile != null;
+
+  /// 懒加载 ConversationManager（避免未使用时占用资源）
+  ConversationManager get conversationManager {
+    _conversationManager ??= ConversationManager();
+    return _conversationManager!;
+  }
 
   AppState() {
     _loadProfile();

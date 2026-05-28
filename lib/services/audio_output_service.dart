@@ -34,6 +34,9 @@ class AudioOutputService {
 
     _tts.setErrorHandler((msg) {
       _state = TtsState.idle;
+      for (final cb in _onDone) {
+        cb();
+      }
     });
   }
 

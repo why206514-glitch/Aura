@@ -12,6 +12,7 @@ import '../utils/food_composition.dart';
 import '../services/database_service.dart';
 import '../services/meal_planner.dart';
 import '../services/vision_service.dart';
+import '../services/pattern_learner.dart';
 import '../screens/ingredient_screen.dart';
 import '../utils/food_database.dart';
 
@@ -24,6 +25,7 @@ class DietScreen extends StatefulWidget {
 }
 
 class _DietScreenState extends State<DietScreen> {
+  final PatternLearner _learner = PatternLearner();
   List<MealRecord> _todayMeals = [];
   List<WaterRecord> _todayWater = [];
   DailyMealPlan? _plan;
@@ -489,6 +491,7 @@ class _DietScreenState extends State<DietScreen> {
                           );
                           try {
                             await DatabaseService.saveMeal(meal);
+                            _learner.recordFood(f.name);
                             saved++;
                           } catch (e) {
                             print('[Diet] 保存失败: $e');
@@ -794,7 +797,7 @@ class _DietScreenState extends State<DietScreen> {
 
   /// 精确计算缓存数据
 
-  void _showAddMealDialog() {
+  void _showAddMealDialog() async {
     final nameCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
     var mealType = 'breakfast';
@@ -804,6 +807,10 @@ class _DietScreenState extends State<DietScreen> {
     FoodItem? selectedFood;
     var wholeMeal = false;
 
+    // 预加载常用食物
+    final frequentFoods = await _learner.topFoods(limit: 6);
+
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -831,6 +838,33 @@ class _DietScreenState extends State<DietScreen> {
                       style:
                           TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 16),
+
+                  // 常用食物
+                  if (frequentFoods.isNotEmpty) ...[
+                    const Text('常用食物',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF999999))),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: frequentFoods.map((f) {
+                        return ActionChip(
+                          label: Text(f.name, style: const TextStyle(fontSize: 13)),
+                          onPressed: () {
+                            setModalState(() {
+                              nameCtrl.text = f.name;
+                              searchResults = FoodDatabase.search(f.name);
+                              selectedFood = searchResults.isNotEmpty ? searchResults.first : null;
+                              if (selectedFood != null) {
+                                calories = selectedFood!.caloriesPer100g * grams / 100;
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   // 食物搜索
                   TextField(
@@ -1048,6 +1082,7 @@ class _DietScreenState extends State<DietScreen> {
                         );
                         try {
                           await DatabaseService.saveMeal(meal);
+                          _learner.recordFood(meal.name);
                           _loadData();
                           if (ctx.mounted) Navigator.pop(ctx);
                         } catch (e) {

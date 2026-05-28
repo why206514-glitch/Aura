@@ -47,7 +47,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1A1A2E),
+      backgroundColor: Colors.white,
       body: FadeTransition(
         opacity: _fadeIn,
         child: Stack(
@@ -58,17 +58,7 @@ class _SplashScreenState extends State<SplashScreen>
               'assets/images/splash_bg.png',
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFF2D1B4E),
-                      Color(0xFF1A1A2E),
-                      Color(0xFF0F0F23),
-                    ],
-                  ),
-                ),
+                color: Colors.white,
               ),
             ),
 
@@ -84,9 +74,9 @@ class _SplashScreenState extends State<SplashScreen>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color(0x001A1A2E),
-                      Color(0xCC1A1A2E),
-                      Color(0xFF1A1A2E),
+                      Color(0x00FFFFFF),
+                      Color(0xCCFFFFFF),
+                      Color(0xFFFFFFFF),
                     ],
                   ),
                 ),
@@ -109,7 +99,7 @@ class _SplashScreenState extends State<SplashScreen>
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w500,
-                        color: Colors.white,
+                        color: Color(0xFF333333),
                         letterSpacing: 3,
                       ),
                     ),
@@ -119,7 +109,7 @@ class _SplashScreenState extends State<SplashScreen>
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xCCFFFFFF),
+                        color: Color(0x99333333),
                         letterSpacing: 1.5,
                       ),
                     ),

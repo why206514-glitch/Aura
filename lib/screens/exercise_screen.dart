@@ -6,6 +6,7 @@ import '../main.dart';
 import '../models/exercise.dart';
 import '../services/database_service.dart';
 import '../services/exercise_planner.dart';
+import '../services/pattern_learner.dart';
 import '../utils/constants.dart';
 
 class ExerciseScreen extends StatefulWidget {
@@ -17,6 +18,7 @@ class ExerciseScreen extends StatefulWidget {
 }
 
 class _ExerciseScreenState extends State<ExerciseScreen> {
+  final PatternLearner _learner = PatternLearner();
   List<ExerciseRecord> _todayExercises = [];
   WeeklyExerciseSummary? _weeklySummary;
   String _goal = 'maintain';
@@ -185,7 +187,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     );
   }
 
-  void _showAddExerciseDialog() {
+  void _showAddExerciseDialog() async {
     final nameCtrl = TextEditingController();
     final durationCtrl = TextEditingController(text: '30');
     var type = 'cardio';
@@ -193,6 +195,9 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
     var calories = 0.0;
     var searchResults = <ExerciseTemplate>[];
 
+    final preferred = await _learner.topExercises(limit: 5);
+
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -220,6 +225,41 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
                       style:
                           TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 16),
+
+                  // 常用运动
+                  if (preferred.isNotEmpty) ...[
+                    const Text('常用运动',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF999999))),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: preferred.map((e) {
+                        // 在 ExercisePlanner 中查找匹配模板
+                        final match = ExercisePlanner.search(e.name);
+                        return ActionChip(
+                          label: Text(e.name, style: const TextStyle(fontSize: 13)),
+                          onPressed: () {
+                            if (match.isNotEmpty) {
+                              final t = match.first;
+                              setModalState(() {
+                                nameCtrl.text = t.name;
+                                type = t.type;
+                                calories = t.caloriesPerMinute * durationMin;
+                                searchResults = [];
+                              });
+                            } else {
+                              setModalState(() {
+                                nameCtrl.text = e.name;
+                                searchResults = ExercisePlanner.search(e.name);
+                              });
+                            }
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   TextField(
                     controller: nameCtrl,
@@ -380,6 +420,7 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
                                 caloriesBurned: calories,
                               );
                               DatabaseService.saveExercise(exercise).then((_) {
+                                _learner.recordExercise(exercise.name);
                                 _loadData();
                                 if (ctx.mounted) Navigator.pop(ctx);
                               });
@@ -406,7 +447,10 @@ class _ExerciseScreenState extends State<ExerciseScreen> {
       type: template.type,
       caloriesBurned: template.caloriesPerMinute * template.defaultMinutes,
     );
-    DatabaseService.saveExercise(exercise).then((_) => _loadData());
+    DatabaseService.saveExercise(exercise).then((_) {
+      _learner.recordExercise(exercise.name);
+      _loadData();
+    });
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

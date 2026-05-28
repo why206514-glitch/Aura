@@ -11,6 +11,7 @@ import 'schedule_screen.dart';
 import 'diet_screen.dart';
 import 'exercise_screen.dart';
 import 'profile_screen.dart';
+import 'aura_assistant_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -71,7 +72,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? ScheduleScreen(onChanged: _loadData)
                   : _currentTab == 2
                       ? DietScreen(onChanged: _loadData)
-                      : ExerciseScreen(onChanged: _loadData),
+                      : _currentTab == 3
+                          ? ExerciseScreen(onChanged: _loadData)
+                          : const AuraAssistantScreen(),
         ),
       ),
       bottomNavigationBar: Container(
@@ -106,6 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
             BottomNavigationBarItem(
               icon: Icon(Icons.fitness_center_rounded, size: 22),
               label: '运动',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.smart_toy_rounded, size: 22),
+              label: 'Aura',
             ),
           ],
         ),
@@ -170,42 +177,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 12),
-            // Aura 对话入口
-            GestureDetector(
-              onTap: null,
-              child: Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF4A7C59).withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFF4A7C59).withValues(alpha: 0.2),
-                  ),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.headphones_rounded,
-                        color: Color(0xFF4A7C59), size: 20),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '双击耳机开始对话',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Color(0xFF4A7C59),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right,
-                        color: Color(0xFF4A7C59), size: 18),
-                  ],
-                ),
-              ),
             ),
             const SizedBox(height: 24),
 
